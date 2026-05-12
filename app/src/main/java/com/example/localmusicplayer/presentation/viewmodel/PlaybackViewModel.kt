@@ -10,7 +10,12 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.example.localmusicplayer.data.service.PlaybackService
 import com.example.localmusicplayer.domain.model.AudioTrack
+import com.example.localmusicplayer.data.source.local.entity.PlaylistEntity
+import com.example.localmusicplayer.domain.usecase.AddTrackToPlaylistUseCase
+import com.example.localmusicplayer.domain.usecase.CreatePlaylistUseCase
 import com.example.localmusicplayer.domain.usecase.GetLocalAudioTracksUseCase
+import com.example.localmusicplayer.domain.usecase.GetPlaylistsUseCase
+import com.example.localmusicplayer.domain.usecase.ToggleFavoriteUseCase
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -25,7 +30,11 @@ import javax.inject.Inject
 @HiltViewModel
 class PlaybackViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val getLocalAudioTracksUseCase: GetLocalAudioTracksUseCase
+    private val getLocalAudioTracksUseCase: GetLocalAudioTracksUseCase,
+    private val toggleFavoriteUseCase: ToggleFavoriteUseCase,
+    private val getPlaylistsUseCase: GetPlaylistsUseCase,
+    private val createPlaylistUseCase: CreatePlaylistUseCase,
+    private val addTrackToPlaylistUseCase: AddTrackToPlaylistUseCase
 ) : ViewModel() {
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -77,6 +86,11 @@ class PlaybackViewModel @Inject constructor(
                 if (tracks.isNotEmpty() && _uiState.value.currentTrack == null) {
                     _uiState.value = _uiState.value.copy(currentTrack = tracks.first())
                 }
+            }
+        }
+        viewModelScope.launch {
+            getPlaylistsUseCase().collect { playlists ->
+                _uiState.value = _uiState.value.copy(playlists = playlists)
             }
         }
     }
@@ -136,6 +150,24 @@ class PlaybackViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(currentPosition = positionMs)
     }
 
+    fun toggleFavorite(track: AudioTrack) {
+        viewModelScope.launch {
+            toggleFavoriteUseCase(track.id, !track.isFavorite)
+        }
+    }
+
+    fun createPlaylist(name: String) {
+        viewModelScope.launch {
+            createPlaylistUseCase(name)
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, trackId: Long) {
+        viewModelScope.launch {
+            addTrackToPlaylistUseCase(playlistId, trackId)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         controllerFuture?.let { MediaController.releaseFuture(it) }
@@ -144,6 +176,7 @@ class PlaybackViewModel @Inject constructor(
 
 data class PlaybackUiState(
     val tracks: List<AudioTrack> = emptyList(),
+    val playlists: List<PlaylistEntity> = emptyList(),
     val currentTrack: AudioTrack? = null,
     val isPlaying: Boolean = false,
     val currentPosition: Long = 0,

@@ -4,22 +4,28 @@ import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import com.example.localmusicplayer.data.source.local.dao.FavoriteDao
+import com.example.localmusicplayer.data.source.local.dao.PlaylistDao
+import com.example.localmusicplayer.data.source.local.entity.FavoriteEntity
 import com.example.localmusicplayer.domain.model.AudioTrack
 import com.example.localmusicplayer.domain.repository.AudioRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import javax.inject.Inject
 
 class AudioRepositoryImpl @Inject constructor(
-    private val context: Context
+    private val context: Context,
+    private val favoriteDao: FavoriteDao,
+    private val playlistDao: PlaylistDao
 ) : AudioRepository {
 
-    override fun getLocalAudioTracks(): Flow<List<AudioTrack>> = flow {
-        val tracks = mutableListOf<AudioTrack>()
-
-        val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    override fun getLocalAudioTracks(): Flow<List<AudioTrack>> {
+        val mediaStoreFlow = flow {
+            val tracks = mutableListOf<AudioTrack>()
+            val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.TITLE,
@@ -76,6 +82,22 @@ class AudioRepositoryImpl @Inject constructor(
             }
         }
 
-        emit(tracks)
-    }.flowOn(Dispatchers.IO)
+        emit(tracks.toList())
+        }
+
+        return mediaStoreFlow.combine(favoriteDao.getAllFavorites()) { tracks, favorites ->
+            val favoriteIds = favorites.map { it.trackId }.toSet()
+            tracks.map { track ->
+                track.copy(isFavorite = favoriteIds.contains(track.id))
+            }
+        }.flowOn(Dispatchers.IO)
+    }
+
+    override suspend fun toggleFavorite(trackId: Long, isFavorite: Boolean) {
+        if (isFavorite) {
+            favoriteDao.addFavorite(FavoriteEntity(trackId))
+        } else {
+            favoriteDao.removeFavorite(trackId)
+        }
+    }
 }

@@ -1,7 +1,11 @@
 package com.example.localmusicplayer.di
 
 import android.content.Context
+import androidx.room.Room
 import com.example.localmusicplayer.data.repository.AudioRepositoryImpl
+import com.example.localmusicplayer.data.source.local.MusicDatabase
+import com.example.localmusicplayer.data.source.local.dao.FavoriteDao
+import com.example.localmusicplayer.data.source.local.dao.PlaylistDao
 import com.example.localmusicplayer.domain.repository.AudioRepository
 import dagger.Module
 import dagger.Provides
@@ -16,9 +20,33 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideMusicDatabase(@ApplicationContext context: Context): MusicDatabase {
+        return Room.databaseBuilder(
+            context,
+            MusicDatabase::class.java,
+            MusicDatabase.DATABASE_NAME
+        ).build()
+    }
+
+    @Provides
+    @Singleton
+    fun provideFavoriteDao(db: MusicDatabase): FavoriteDao {
+        return db.favoriteDao
+    }
+
+    @Provides
+    @Singleton
+    fun providePlaylistDao(db: MusicDatabase): PlaylistDao {
+        return db.playlistDao
+    }
+
+    @Provides
+    @Singleton
     fun provideAudioRepository(
-        @ApplicationContext context: Context
+        @ApplicationContext context: Context,
+        favoriteDao: FavoriteDao,
+        playlistDao: PlaylistDao
     ): AudioRepository {
-        return AudioRepositoryImpl(context)
+        return AudioRepositoryImpl(context, favoriteDao, playlistDao)
     }
 }

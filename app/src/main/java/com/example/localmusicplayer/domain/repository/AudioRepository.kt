@@ -5,4 +5,6 @@ import kotlinx.coroutines.flow.Flow
 
 interface AudioRepository {
     fun getLocalAudioTracks(): Flow<List<AudioTrack>>
+
+    suspend fun toggleFavorite(trackId: Long, isFavorite: Boolean)
 }

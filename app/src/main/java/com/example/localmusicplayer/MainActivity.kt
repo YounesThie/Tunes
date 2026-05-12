@@ -8,18 +8,32 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.localmusicplayer.presentation.ui.LibraryScreen
+import com.example.localmusicplayer.presentation.ui.PlaylistDetailScreen
 import com.example.localmusicplayer.presentation.ui.components.GlassmorphicPlayer
+import com.example.localmusicplayer.presentation.ui.components.MiniPlayer
 import com.example.localmusicplayer.presentation.ui.theme.LocalMusicPlayerTheme
 import com.example.localmusicplayer.presentation.viewmodel.PlaybackViewModel
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
@@ -38,27 +52,105 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             LocalMusicPlayerTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    val uiState by viewModel.uiState.collectAsState()
-                    val progress = if (uiState.duration > 0) {
-                        uiState.currentPosition.toFloat() / uiState.duration.toFloat()
-                    } else {
-                        0f
-                    }
+                val uiState by viewModel.uiState.collectAsState()
+                val progress = if (uiState.duration > 0) {
+                    uiState.currentPosition.toFloat() / uiState.duration.toFloat()
+                } else {
+                    0f
+                }
 
-                    GlassmorphicPlayer(
-                        track = uiState.currentTrack,
-                        isPlaying = uiState.isPlaying,
-                        progress = progress,
-                        onPlayPauseClick = { viewModel.togglePlayPause() },
-                        onSeek = { seekProgress ->
-                            val seekPosition = (seekProgress * uiState.duration).toLong()
-                            viewModel.seekTo(seekPosition)
+                val bottomSheetState = rememberStandardBottomSheetState(
+                    initialValue = SheetValue.Hidden,
+                    skipHiddenState = false
+                )
+                val scaffoldState = rememberBottomSheetScaffoldState(bottomSheetState = bottomSheetState)
+                val coroutineScope = rememberCoroutineScope()
+
+                BottomSheetScaffold(
+                    scaffoldState = scaffoldState,
+                    sheetContent = {
+                        Box(modifier = Modifier.fillMaxHeight(0.95f)) {
+                            GlassmorphicPlayer(
+                                track = uiState.currentTrack,
+                                isPlaying = uiState.isPlaying,
+                                progress = progress,
+                                onPlayPauseClick = { viewModel.togglePlayPause() },
+                                onSeek = { seekProgress ->
+                                    val seekPosition = (seekProgress * uiState.duration).toLong()
+                                    viewModel.seekTo(seekPosition)
+                                }
+                            )
                         }
-                    )
+                    },
+                    sheetPeekHeight = 0.dp,
+                    sheetContainerColor = Color.Transparent,
+                    containerColor = MaterialTheme.colorScheme.background
+                ) { innerPadding ->
+                    Box(modifier = Modifier.padding(innerPadding).fillMaxSize()) {
+                        val navController = rememberNavController()
+
+                        NavHost(navController = navController, startDestination = "library") {
+                            composable("library") {
+                                LibraryScreen(
+                                    tracks = uiState.tracks,
+                                    playlists = uiState.playlists,
+                                    onTrackClick = { track ->
+                                        viewModel.playTrack(track)
+                                        coroutineScope.launch { scaffoldState.bottomSheetState.expand() }
+                                    },
+                                    onToggleFavorite = { track ->
+                                        viewModel.toggleFavorite(track)
+                                    },
+                                    onAddToPlaylist = { track, playlist ->
+                                        viewModel.addTrackToPlaylist(playlist.id, track.id)
+                                    },
+                                    onCreatePlaylist = { name ->
+                                        viewModel.createPlaylist(name)
+                                    },
+                                    onPlaylistClick = { playlist ->
+                                        navController.navigate("playlist/\${playlist.id}/\${playlist.name}")
+                                    }
+                                )
+                            }
+                            composable(
+                                route = "playlist/{playlistId}/{playlistName}",
+                                arguments = listOf(
+                                    navArgument("playlistId") { type = NavType.LongType },
+                                    navArgument("playlistName") { type = NavType.StringType }
+                                )
+                            ) { backStackEntry ->
+                                val playlistName = backStackEntry.arguments?.getString("playlistName") ?: ""
+                                PlaylistDetailScreen(
+                                    playlistName = playlistName,
+                                    onBack = { navController.popBackStack() },
+                                    onTrackClick = { track ->
+                                        viewModel.playTrack(track)
+                                        coroutineScope.launch { scaffoldState.bottomSheetState.expand() }
+                                    },
+                                    onToggleFavorite = { track ->
+                                        viewModel.toggleFavorite(track)
+                                    }
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = uiState.currentTrack != null && bottomSheetState.targetValue == SheetValue.Hidden,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                            modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                        ) {
+                            MiniPlayer(
+                                track = uiState.currentTrack,
+                                isPlaying = uiState.isPlaying,
+                                progress = progress,
+                                onPlayPauseClick = { viewModel.togglePlayPause() },
+                                modifier = Modifier.clickable {
+                                    coroutineScope.launch { scaffoldState.bottomSheetState.expand() }
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
